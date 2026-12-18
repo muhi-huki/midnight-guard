@@ -6,6 +6,8 @@ function badgeStyleForStatus(status: TrustStatus): { text: string; color: string
   switch (status) {
     case 'verified':
       return { text: 'OK', color: '#10b981', textColor: '#052e16' };
+    case 'ecosystem_listed':
+      return { text: 'DOC', color: '#6366f1', textColor: '#ffffff' };
     case 'trusted_custom':
       return { text: 'OK', color: '#0ea5e9', textColor: '#082f49' };
     case 'danger':

@@ -4,25 +4,34 @@ import type { DomainAssessment, GuardSettings, WalletGuardDecision, WalletGuardE
 
 const HOST_ID = 'midnight-guard-shadow-host';
 
+let shadowRoot: ShadowRoot | null = null;
 let currentAssessment: DomainAssessment | null = null;
 let currentSettings: GuardSettings | null = null;
 let bannerDismissed = false;
+let activeModal: { requestId: string; finish: (allow: boolean) => void } | null = null;
 
-function getShadowRoot(): ShadowRoot {
-  let host = document.getElementById(HOST_ID);
-  if (!host) {
-    host = document.createElement('div');
-    host.id = HOST_ID;
-    host.style.all = 'initial';
-    host.style.position = 'fixed';
-    host.style.top = '0';
-    host.style.left = '0';
-    host.style.width = '100%';
-    host.style.zIndex = '2147483647';
-    host.style.pointerEvents = 'none';
-    (document.documentElement || document.body).appendChild(host);
+function getClosedShadowRoot(): ShadowRoot {
+  if (shadowRoot && shadowRoot.host.isConnected) {
+    return shadowRoot;
   }
-  return host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+
+  const existingHost = document.getElementById(HOST_ID);
+  if (existingHost) existingHost.remove();
+
+  const host = document.createElement('div');
+  host.id = HOST_ID;
+  host.style.all = 'initial';
+  host.style.position = 'fixed';
+  host.style.top = '0';
+  host.style.left = '0';
+  host.style.width = '100%';
+  host.style.zIndex = '2147483647';
+  host.style.pointerEvents = 'none';
+  (document.documentElement || document.body).appendChild(host);
+
+  // Closed shadow root prevents page scripts from reading or clicking UI inside it
+  shadowRoot = host.attachShadow({ mode: 'closed' });
+  return shadowRoot;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -37,10 +46,12 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 function renderBanner(assessment: DomainAssessment): void {
+  // Only render top banner in the top-level window (avoid stacking in iframes)
+  if (window !== window.top) return;
   if (bannerDismissed) return;
   if (assessment.status !== 'danger' && assessment.status !== 'warning') return;
 
-  const root = getShadowRoot();
+  const root = getClosedShadowRoot();
   const existing = root.getElementById('mg-banner');
   if (existing) existing.remove();
 
@@ -160,8 +171,13 @@ function showWalletConfirmModal(
   event: WalletGuardEvent,
   assessment: DomainAssessment
 ): Promise<boolean> {
+  // If a previous prompt is still open, explicitly reject it before replacing it
+  if (activeModal) {
+    activeModal.finish(false);
+  }
+
   return new Promise((resolve) => {
-    const root = getShadowRoot();
+    const root = getClosedShadowRoot();
     const existing = root.getElementById('mg-wallet-modal');
     if (existing) existing.remove();
 
@@ -171,8 +187,8 @@ function showWalletConfirmModal(
       assessment.status === 'danger'
         ? 'HIGH PHISHING RISK'
         : assessment.status === 'warning'
-        ? 'UNVERIFIED MIDNIGHT DOMAIN'
-        : 'UNVERIFIED SITE';
+        ? 'UNVERIFIED SUSPICIOUS DOMAIN'
+        : 'UNLISTED SITE';
 
     const overlay = el('div');
     overlay.id = 'mg-wallet-modal';
@@ -298,10 +314,18 @@ function showWalletConfirmModal(
     }
     card.appendChild(meta);
 
+    let settled = false;
     const finish = (allow: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (activeModal?.requestId === event.requestId) {
+        activeModal = null;
+      }
       overlay.remove();
       resolve(allow);
     };
+
+    activeModal = { requestId: event.requestId, finish };
 
     const actions = el('div', 'mg-actions');
     const allowBtn = el('button', 'mg-btn mg-allow', 'Allow Once');
@@ -337,17 +361,28 @@ async function evaluatePage(): Promise<void> {
 
 window.addEventListener('message', (ev) => {
   if (ev.source !== window) return;
-  const data = ev.data as WalletGuardEvent | undefined;
-  if (!data || data.type !== 'MIDNIGHT_WALLET_REQUEST') return;
+  const raw = ev.data as { type?: string; requestId?: string } | undefined;
+  if (!raw?.type) return;
+
+  if (raw.type === 'MIDNIGHT_WALLET_TIMEOUT' && raw.requestId) {
+    if (activeModal?.requestId === raw.requestId) {
+      activeModal.finish(false);
+    }
+    return;
+  }
+
+  if (raw.type !== 'MIDNIGHT_WALLET_REQUEST') return;
+  const data = raw as WalletGuardEvent;
 
   void (async () => {
     const settings = currentSettings ?? (await getSettings());
     const assessment = currentAssessment ?? assessUrl(window.location.href, settings);
 
-    // Automatically allow if wallet guard is disabled or site is verified / trusted / local dev
+    // Automatically allow if wallet guard is disabled or site is verified / ecosystem / trusted / local dev
     const autoAllow =
       !settings.walletGuardEnabled ||
       assessment.status === 'verified' ||
+      assessment.status === 'ecosystem_listed' ||
       assessment.status === 'trusted_custom' ||
       assessment.status === 'local_dev';
 

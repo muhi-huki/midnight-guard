@@ -39,26 +39,79 @@ test('verifies official Midnight Network domains and subdomains', () => {
   const gh = assessUrl('https://github.com/midnightntwrk/midnight-js');
   assert.equal(gh.status, 'verified');
   assert.equal(gh.matchedOfficial?.id, 'midnight-github');
+
+  const minokawa = assessUrl('https://github.com/LFDT-Minokawa/compact');
+  assert.equal(minokawa.status, 'verified');
+  assert.equal(minokawa.matchedOfficial?.id, 'lfdt-minokawa');
+});
+
+test('marks community projects listed in Midnight docs as ecosystem_listed (not verified official)', () => {
+  const explorer = assessUrl('https://midnightexplorer.com/');
+  assert.equal(explorer.status, 'ecosystem_listed');
+
+  const subscan = assessUrl('https://midnight.subscan.io/');
+  assert.equal(subscan.status, 'ecosystem_listed');
+
+  const oneAm = assessUrl('https://1am.xyz/');
+  assert.equal(oneAm.status, 'ecosystem_listed');
+
+  const midnames = assessUrl('https://midnight.domains/');
+  assert.equal(midnames.status, 'ecosystem_listed');
+
+  const midnamesSub = assessUrl('https://get.midnight.domains/');
+  assert.equal(midnamesSub.status, 'ecosystem_listed');
 });
 
 test('does not verify unrelated GitHub repos as official Midnight', () => {
   const otherRepo = assessUrl('https://github.com/someone-else/midnight-fake');
   assert.notEqual(otherRepo.status, 'verified');
+  assert.notEqual(otherRepo.status, 'ecosystem_listed');
 });
 
-test('flags typosquatting and visual confusables as danger', () => {
-  const typo1 = assessUrl('https://midnlght.network/');
-  assert.equal(typo1.status, 'danger');
-  assert.ok(typo1.riskScore >= 85);
+test('does NOT false-alarm on ordinary sites (must stay neutral)', () => {
+  const mustStayNeutral = [
+    'https://palace.io/',
+    'https://place.io/',
+    'https://face.io/',
+    'https://necklace.io/',
+    'https://lace.com/',
+    'https://midnight.com/',
+    'https://midnightcafe.com/',
+    'https://midnight-news-blog.org/',
+    'https://example.com/',
+  ];
 
-  const typo2 = assessUrl('https://m1dnight.network/');
-  assert.equal(typo2.status, 'danger');
+  for (const url of mustStayNeutral) {
+    const res = assessUrl(url);
+    assert.equal(res.status, 'neutral', `Expected ${url} to stay neutral, got ${res.status}`);
+    assert.equal(res.riskScore, 0);
+  }
+});
 
-  const typo3 = assessUrl('https://midnight-network.xyz/');
-  assert.equal(typo3.status, 'danger');
+test('flags typosquatting, phonetic spoofs, and visual confusables as danger', () => {
+  const fakes = [
+    'https://midnlght.network/',
+    'https://m1dnight.network/',
+    'https://midnite.network/',
+    'https://midnight-network.xyz/',
+    'https://midnight.network.evil-site.com/',
+    'https://1arn.xyz/',
+    'https://1am-wallet.app/',
+    'https://l4ce.io/',
+  ];
 
-  const subdomainSpoof = assessUrl('https://midnight.network.evil-site.com/');
-  assert.equal(subdomainSpoof.status, 'danger');
+  for (const url of fakes) {
+    const res = assessUrl(url);
+    assert.equal(res.status, 'danger', `Expected ${url} to be danger, got ${res.status}`);
+    assert.ok(res.riskScore >= 85);
+  }
+});
+
+test('flags embedded "@" credential spoofing URLs and exposes the real host', () => {
+  const res = assessUrl('https://midnight.network@evil.com/');
+  assert.equal(res.status, 'danger');
+  assert.equal(res.hostname, 'evil.com');
+  assert.ok(res.riskScore >= 90);
 });
 
 test('flags brand + phishing lure keyword domains as danger', () => {
@@ -76,17 +129,6 @@ test('flags brand + phishing lure keyword domains as danger', () => {
 test('flags punycode homograph domains as warning or danger', () => {
   const puny = assessUrl('https://xn--mdnght-9va.network/');
   assert.ok(puny.status === 'warning' || puny.status === 'danger');
-});
-
-test('flags unverified generic midnight domain as warning', () => {
-  const unverified = assessUrl('https://midnight-news-blog.org/');
-  assert.equal(unverified.status, 'warning');
-});
-
-test('leaves normal unrelated websites neutral', () => {
-  const normal = assessUrl('https://example.com/');
-  assert.equal(normal.status, 'neutral');
-  assert.equal(normal.riskScore, 0);
 });
 
 test('respects custom allowlist and blocklist', () => {

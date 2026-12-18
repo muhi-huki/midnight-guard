@@ -28,7 +28,7 @@ function writeManifestForTarget(target, outDir) {
       },
       browser_specific_settings: {
         gecko: {
-          id: 'midnight-guard@midnight.community',
+          id: 'midnight-guard@muhi-huki.github.io',
           strict_min_version: '128.0',
           data_collection_permissions: {
             required: ['none'],

@@ -69,6 +69,11 @@ body {
   background: rgba(16, 185, 129, 0.08);
 }
 
+.status-ecosystem_listed {
+  border-color: rgba(99, 102, 241, 0.6);
+  background: rgba(99, 102, 241, 0.11);
+}
+
 .status-trusted_custom,
 .status-local_dev {
   border-color: rgba(56, 189, 248, 0.5);
@@ -107,6 +112,11 @@ body {
 .status-verified .status-badge {
   background: #10b981;
   color: #052e16;
+}
+
+.status-ecosystem_listed .status-badge {
+  background: #6366f1;
+  color: #ffffff;
 }
 
 .status-trusted_custom .status-badge,
@@ -271,6 +281,19 @@ body {
   border: 1px solid #334155;
   background: #111827;
   font-size: 12px;
+}
+
+.check-host {
+  font-size: 14px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  word-break: break-all;
 }
 
 .hidden {

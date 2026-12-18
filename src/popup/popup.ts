@@ -13,6 +13,8 @@ function badgeLabel(status: TrustStatus): string {
   switch (status) {
     case 'verified':
       return 'Verified Official';
+    case 'ecosystem_listed':
+      return 'Listed in Docs';
     case 'trusted_custom':
       return 'Trusted (Custom)';
     case 'local_dev':
@@ -57,7 +59,12 @@ function renderStatusCard(assessment: DomainAssessment, settings: GuardSettings)
     actionsEl.appendChild(officialBtn);
   }
 
-  if (assessment.hostname && assessment.status !== 'verified' && assessment.status !== 'local_dev') {
+  if (
+    assessment.hostname &&
+    assessment.status !== 'verified' &&
+    assessment.status !== 'ecosystem_listed' &&
+    assessment.status !== 'local_dev'
+  ) {
     const inAllow = settings.allowlist.includes(assessment.hostname);
     const inBlock = settings.blocklist.includes(assessment.hostname);
 
@@ -133,7 +140,7 @@ function renderOfficialLinks(filter = ''): void {
 
     const cat = document.createElement('span');
     cat.className = 'link-cat';
-    cat.textContent = entry.category;
+    cat.textContent = entry.tier === 'official' ? entry.category : 'docs';
 
     link.appendChild(left);
     link.appendChild(cat);
@@ -230,6 +237,13 @@ function setupUrlChecker(): void {
     const res = assessUrl(value, settings);
     resultEl.className = `check-result status-${res.status}`;
     resultEl.replaceChildren();
+
+    if (res.hostname) {
+      const hostEl = document.createElement('div');
+      hostEl.className = 'check-host';
+      hostEl.textContent = `Real host: ${res.hostname}`;
+      resultEl.appendChild(hostEl);
+    }
 
     const top = document.createElement('div');
     top.style.fontWeight = '700';

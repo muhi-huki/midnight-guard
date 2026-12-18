@@ -15,7 +15,7 @@ export function normalizeHostname(host: string): string {
 
 /**
  * Replaces common visual confusables (homoglyphs / leetspeak) to catch lookalikes
- * like `midn1ght.network`, `midnlght.network`, `m1dnight-claim.com`, `rnidnight.network`.
+ * like `midn1ght.network`, `midnlght.network`, `1arn.xyz`, `rnidnight.network`.
  */
 export function normalizeConfusables(input: string): string {
   return input
@@ -63,6 +63,22 @@ function getDomainLabel(hostname: string): string {
   const parts = hostname.split('.').filter(Boolean);
   if (parts.length <= 1) return hostname;
   return parts[parts.length - 2];
+}
+
+function getTld(hostname: string): string {
+  const parts = hostname.split('.').filter(Boolean);
+  if (parts.length <= 1) return '';
+  return parts[parts.length - 1];
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function embedsDomainAtBoundary(hostname: string, brandDomain: string): boolean {
+  if (hostname === brandDomain || hostname.endsWith(`.${brandDomain}`)) return false;
+  const pattern = new RegExp(`(^|[.-])${escapeRegExp(brandDomain)}([.-]|$)`);
+  return pattern.test(hostname);
 }
 
 function matchesOfficial(hostname: string, pathname: string): OfficialEntry | undefined {
@@ -136,6 +152,24 @@ export function assessUrl(
 
   const hostname = normalizeHostname(parsed.hostname);
   const registrable = getRegistrablePart(hostname);
+  const label = getDomainLabel(hostname);
+  const tld = getTld(hostname);
+
+  // 0. Embedded URL credentials phishing trick (e.g. https://midnight.network@evil.com)
+  if (parsed.username || parsed.password) {
+    const shownUser = decodeURIComponent(parsed.username || '');
+    return {
+      status: 'danger',
+      hostname,
+      url: rawUrl,
+      riskScore: 95,
+      title: 'Deceptive URL with Embedded "@"',
+      reasons: [
+        `This link uses "${shownUser}@" to disguise its real destination. It actually opens "${hostname}".`,
+      ],
+      recommendedUrl: 'https://midnight.network',
+    };
+  }
 
   // 1. Local dev check
   if (isLocalDevelopment(hostname)) {
@@ -174,15 +208,26 @@ export function assessUrl(
     };
   }
 
-  // 3. Verified official Midnight ecosystem site
+  // 3. Verified official or listed ecosystem site (two-tier trust model)
   const official = matchesOfficial(hostname, parsed.pathname);
   if (official) {
+    if (official.tier === 'official') {
+      return {
+        status: 'verified',
+        hostname,
+        url: rawUrl,
+        riskScore: 0,
+        title: `Verified: ${official.name}`,
+        reasons: [official.description],
+        matchedOfficial: official,
+      };
+    }
     return {
-      status: 'verified',
+      status: 'ecosystem_listed',
       hostname,
       url: rawUrl,
       riskScore: 0,
-      title: `Verified: ${official.name}`,
+      title: `Listed in Midnight Docs: ${official.name}`,
       reasons: [official.description],
       matchedOfficial: official,
     };
@@ -215,28 +260,52 @@ export function assessUrl(
     riskScore += 55;
   }
 
-  // 5b. Typosquatting against protected brand domains (full registrable domain & confusable-normalized)
+  // 5b. Typosquatting & confusable lookalikes against protected brand domains
   const confusableHost = normalizeConfusables(hostname);
   const confusableReg = normalizeConfusables(registrable);
-  const confusableLabel = normalizeConfusables(getDomainLabel(hostname));
+  const confusableLabel = normalizeConfusables(label);
 
   for (const brand of PROTECTED_BRAND_DOMAINS) {
     const brandConfusable = normalizeConfusables(brand.domain);
-    const brandLabel = normalizeConfusables(getDomainLabel(brand.domain));
-
-    const exactDist = levenshtein(registrable, brand.domain);
-    const confusableDist = levenshtein(confusableReg, brandConfusable);
-    const labelDist = levenshtein(confusableLabel, brandLabel);
-
-    const isShortBrand = brandLabel.length <= 4; // e.g., "lace"
-    const labelHit = isShortBrand
-      ? confusableLabel === brandLabel && registrable !== brand.domain
-      : labelDist <= 1 && registrable !== brand.domain;
+    const brandLabel = getDomainLabel(brand.domain);
+    const brandConfusableLabel = normalizeConfusables(brandLabel);
+    const brandTld = getTld(brand.domain);
+    const sameTld = tld === brandTld;
 
     const brandHyphenated = normalizeConfusables(brand.domain.replace(/\./g, '-'));
-    const hyphenSpoof = confusableLabel === brandHyphenated || confusableHost.includes(brandHyphenated);
+    const hyphenSpoof =
+      confusableLabel === brandHyphenated ||
+      new RegExp(`(^|[.-])${escapeRegExp(brandHyphenated)}([.-]|$)`).test(confusableHost);
 
-    if (exactDist <= 2 || confusableDist <= 2 || labelHit || hyphenSpoof) {
+    if (brand.shortBrand) {
+      // Short brands (e.g. lace.io, 1am.xyz): confusable-only matching on same TLD or hyphen spoof
+      // Prevents false alarms like palace.io, place.io, face.io, necklace.io, lace.com.
+      const confusableSameTld = sameTld && confusableLabel === brandConfusableLabel && registrable !== brand.domain;
+      if (confusableSameTld || hyphenSpoof) {
+        reasons.push(
+          `Closely mimics ${brand.label} domain (${brand.domain}) — possible lookalike phishing.`
+        );
+        riskScore = Math.max(riskScore, 90);
+        recommendedUrl = brand.officialUrl;
+        break;
+      }
+      continue;
+    }
+
+    // Standard-length Midnight brands:
+    // - Same-TLD typosquatting (edit distance <= 2 on label, or phonetic "midnite" on official TLD)
+    // - Full registrable domain confusable match or edit distance <= 2
+    // - Dot-to-hyphen spoof (e.g. midnight-network.xyz)
+    const labelDist = levenshtein(label, brandLabel);
+    const confusableLabelDist = levenshtein(confusableLabel, brandConfusableLabel);
+    const fullDist = levenshtein(registrable, brand.domain);
+    const fullConfusableDist = levenshtein(confusableReg, brandConfusable);
+    const phoneticSameTld = sameTld && brandLabel === 'midnight' && label === 'midnite';
+
+    const sameTldTypo = sameTld && registrable !== brand.domain && (labelDist <= 2 || confusableLabelDist <= 2 || phoneticSameTld);
+    const fullDomainTypo = registrable !== brand.domain && (fullDist <= 2 || fullConfusableDist <= 2) && label !== brandLabel;
+
+    if (sameTldTypo || fullDomainTypo || hyphenSpoof) {
       reasons.push(
         `Closely mimics official ${brand.label} domain (${brand.domain}) — possible typosquatting.`
       );
@@ -246,9 +315,9 @@ export function assessUrl(
     }
   }
 
-  // 5c. Subdomain spoofing (e.g., midnight.network.evil.com or docs.midnight.network.xyz)
+  // 5c. Subdomain spoofing at dot/hyphen boundary (e.g. midnight.network.evil.com, NOT necklace.io)
   for (const brand of PROTECTED_BRAND_DOMAINS) {
-    if (hostname.includes(brand.domain) && hostname !== brand.domain && !hostname.endsWith(`.${brand.domain}`)) {
+    if (embedsDomainAtBoundary(hostname, brand.domain)) {
       reasons.push(`Embeds "${brand.domain}" inside an unrelated domain.`);
       riskScore = Math.max(riskScore, 95);
       recommendedUrl = brand.officialUrl;
@@ -257,34 +326,41 @@ export function assessUrl(
   }
 
   // 5d. Brand keyword + phishing lure keyword detection
+  const hostTokens = hostname.split(/[.-]+/).filter(Boolean);
+  const hostWithoutMidnight = hostname.replace(/midnight|midnite/g, '');
+
   const hasMidnightBrand =
-    BRAND_KEYWORDS.some((kw) => hostname.includes(kw)) ||
+    BRAND_KEYWORDS.some((kw) => hostTokens.some((t) => t.includes(kw))) ||
     confusableHost.includes(normalizeConfusables('midnight'));
   const hasWalletBrand = WALLET_BRAND_KEYWORDS.some((kw) => hostname.includes(kw));
 
-  const hostTokens = hostname.split(/[.-]+/).filter(Boolean);
-  const hostWithoutMidnight = hostname.replace(/midnight/g, '');
   const matchedLures = PHISHING_LURE_KEYWORDS.filter((kw) =>
     kw === 'night'
       ? hostTokens.includes('night') || hostWithoutMidnight.includes('night')
-      : hostname.includes(kw)
+      : hostTokens.includes(kw) || hostWithoutMidnight.includes(kw)
   );
 
-  if ((hasMidnightBrand || hasWalletBrand) && matchedLures.length > 0) {
+  if (hasWalletBrand) {
     reasons.push(
-      `Combines Midnight/Lace branding with high-risk lure keyword(s): ${matchedLures.slice(0, 3).join(', ')}.`
+      matchedLures.length > 0
+        ? `Mimics a Midnight wallet brand with lure keyword(s): ${matchedLures.slice(0, 3).join(', ')}.`
+        : 'Mimics a Midnight wallet brand on an unverified domain.'
     );
     riskScore = Math.max(riskScore, 85);
-    recommendedUrl = recommendedUrl ?? (hasWalletBrand ? 'https://www.lace.io' : 'https://midnight.network');
-  } else if (hasMidnightBrand) {
-    reasons.push('Contains "midnight" in an unverified domain name. Verify before connecting a wallet.');
-    riskScore = Math.max(riskScore, 45);
+    recommendedUrl =
+      recommendedUrl ??
+      (hostname.includes('1am') ? 'https://1am.xyz' : 'https://www.lace.io');
+  } else if (hasMidnightBrand && matchedLures.length > 0) {
+    reasons.push(
+      `Combines Midnight branding with high-risk lure keyword(s): ${matchedLures.slice(0, 3).join(', ')}.`
+    );
+    riskScore = Math.max(riskScore, 85);
     recommendedUrl = recommendedUrl ?? 'https://midnight.network';
   }
 
   // 5e. Suspicious TLD boost when already flagged
   const suspiciousTlds = ['.xyz', '.top', '.click', '.gq', '.tk', '.ml', '.cf', '.icu', '.vip', '.online', '.site'];
-  if (riskScore > 0 && suspiciousTlds.some((tld) => hostname.endsWith(tld))) {
+  if (riskScore > 0 && suspiciousTlds.some((s) => hostname.endsWith(s))) {
     reasons.push('Hosted on a TLD frequently used in crypto phishing campaigns.');
     riskScore = Math.min(100, riskScore + 15);
   }
@@ -307,7 +383,7 @@ export function assessUrl(
       hostname,
       url: rawUrl,
       riskScore,
-      title: 'Unverified Midnight-Related Domain',
+      title: 'Unverified Suspicious Domain',
       reasons,
       recommendedUrl: recommendedUrl ?? 'https://midnight.network',
     };
@@ -319,6 +395,6 @@ export function assessUrl(
     url: rawUrl,
     riskScore: 0,
     title: 'Unlisted Site',
-    reasons: ['Not in the official Midnight registry.'],
+    reasons: ['Not in the Midnight Guard directory.'],
   };
 }

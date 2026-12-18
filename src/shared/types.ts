@@ -1,10 +1,13 @@
 export type TrustStatus =
   | 'verified'
+  | 'ecosystem_listed'
   | 'trusted_custom'
   | 'local_dev'
   | 'neutral'
   | 'warning'
   | 'danger';
+
+export type RegistryTier = 'official' | 'ecosystem';
 
 export type OfficialCategory =
   | 'core'
@@ -19,6 +22,7 @@ export interface OfficialEntry {
   name: string;
   url: string;
   hostname: string;
+  tier: RegistryTier;
   /** If true, any subdomain of hostname is also verified (e.g. *.midnight.network). */
   allowSubdomains?: boolean;
   /** Optional path prefix requirement (e.g. github.com/midnightntwrk). */
