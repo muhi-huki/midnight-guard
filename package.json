@@ -1,0 +1,20 @@
+{
+  "name": "midnight-guard",
+  "version": "0.1.0",
+  "description": "Official Link Directory & Phishing Guard browser extension for the Midnight Network.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs --target=chrome",
+    "build:firefox": "node scripts/build.mjs --target=firefox",
+    "build:all": "node scripts/build.mjs --target=all",
+    "watch": "node scripts/build.mjs --target=chrome --watch",
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.312",
+    "esbuild": "^0.25.1",
+    "typescript": "^5.8.2"
+  }
+}

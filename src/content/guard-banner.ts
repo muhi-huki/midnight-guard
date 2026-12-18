@@ -1,0 +1,336 @@
+import { assessUrl } from '../shared/detector';
+import { getSettings } from '../shared/storage';
+import type { DomainAssessment, GuardSettings, WalletGuardDecision, WalletGuardEvent } from '../shared/types';
+
+const HOST_ID = 'midnight-guard-shadow-host';
+
+let currentAssessment: DomainAssessment | null = null;
+let currentSettings: GuardSettings | null = null;
+let bannerDismissed = false;
+
+function getShadowRoot(): ShadowRoot {
+  let host = document.getElementById(HOST_ID);
+  if (!host) {
+    host = document.createElement('div');
+    host.id = HOST_ID;
+    host.style.all = 'initial';
+    host.style.position = 'fixed';
+    host.style.top = '0';
+    host.style.left = '0';
+    host.style.width = '100%';
+    host.style.zIndex = '2147483647';
+    host.style.pointerEvents = 'none';
+    (document.documentElement || document.body).appendChild(host);
+  }
+  return host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderBanner(assessment: DomainAssessment): void {
+  if (bannerDismissed) return;
+  if (assessment.status !== 'danger' && assessment.status !== 'warning') return;
+
+  const root = getShadowRoot();
+  const existing = root.getElementById('mg-banner');
+  if (existing) existing.remove();
+
+  const isDanger = assessment.status === 'danger';
+  const bg = isDanger ? '#7f1d1d' : '#78350f';
+  const border = isDanger ? '#ef4444' : '#f59e0b';
+  const badgeBg = isDanger ? '#ef4444' : '#f59e0b';
+  const badgeText = isDanger ? 'PHISHING WARNING' : 'UNVERIFIED DOMAIN';
+
+  const container = document.createElement('div');
+  container.id = 'mg-banner';
+  container.innerHTML = `
+    <style>
+      .mg-bar {
+        pointer-events: auto;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: ${bg};
+        color: #f8fafc;
+        border-bottom: 2px solid ${border};
+        padding: 10px 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+        font-size: 13px;
+        line-height: 1.4;
+      }
+      .mg-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .mg-badge {
+        background: ${badgeBg};
+        color: #0f172a;
+        font-weight: 800;
+        font-size: 11px;
+        letter-spacing: 0.04em;
+        padding: 3px 8px;
+        border-radius: 999px;
+      }
+      .mg-reason {
+        color: #e2e8f0;
+      }
+      .mg-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      .mg-btn {
+        cursor: pointer;
+        border: none;
+        border-radius: 6px;
+        padding: 6px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .mg-btn-primary {
+        background: #38bdf8;
+        color: #0f172a;
+      }
+      .mg-btn-primary:hover {
+        background: #7dd3fc;
+      }
+      .mg-btn-ghost {
+        background: rgba(255,255,255,0.14);
+        color: #f8fafc;
+      }
+      .mg-btn-ghost:hover {
+        background: rgba(255,255,255,0.24);
+      }
+    </style>
+    <div class="mg-bar" role="alert">
+      <div class="mg-left">
+        <span class="mg-badge">${badgeText}</span>
+        <strong>Midnight Guard:</strong>
+        <span class="mg-reason">${escapeHtml(assessment.reasons[0] ?? assessment.title)}</span>
+      </div>
+      <div class="mg-actions">
+        ${
+          assessment.recommendedUrl
+            ? `<a class="mg-btn mg-btn-primary" href="${escapeHtml(assessment.recommendedUrl)}">Go to Official Site</a>`
+            : ''
+        }
+        <button class="mg-btn mg-btn-ghost" id="mg-dismiss-btn" type="button">Dismiss</button>
+      </div>
+    </div>
+  `;
+
+  root.appendChild(container);
+  root.getElementById('mg-dismiss-btn')?.addEventListener('click', () => {
+    bannerDismissed = true;
+    container.remove();
+  });
+}
+
+function showWalletConfirmModal(
+  event: WalletGuardEvent,
+  assessment: DomainAssessment
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    const root = getShadowRoot();
+    const existing = root.getElementById('mg-wallet-modal');
+    if (existing) existing.remove();
+
+    const isDanger = assessment.status === 'danger';
+    const accent = isDanger ? '#ef4444' : assessment.status === 'warning' ? '#f59e0b' : '#38bdf8';
+    const statusLabel =
+      assessment.status === 'danger'
+        ? 'HIGH PHISHING RISK'
+        : assessment.status === 'warning'
+        ? 'UNVERIFIED MIDNIGHT DOMAIN'
+        : 'UNVERIFIED SITE';
+
+    const overlay = document.createElement('div');
+    overlay.id = 'mg-wallet-modal';
+    overlay.innerHTML = `
+      <style>
+        .mg-backdrop {
+          pointer-events: auto;
+          position: fixed;
+          inset: 0;
+          background: rgba(2, 6, 23, 0.78);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 16px;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        .mg-card {
+          width: 100%;
+          max-width: 440px;
+          background: #0f172a;
+          color: #f8fafc;
+          border: 1px solid ${accent};
+          border-radius: 14px;
+          padding: 20px;
+          box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+        }
+        .mg-pill {
+          display: inline-block;
+          background: ${accent};
+          color: #0f172a;
+          font-size: 11px;
+          font-weight: 800;
+          padding: 3px 9px;
+          border-radius: 999px;
+          margin-bottom: 10px;
+        }
+        .mg-title {
+          margin: 0 0 8px 0;
+          font-size: 17px;
+          font-weight: 700;
+        }
+        .mg-desc {
+          margin: 0 0 14px 0;
+          font-size: 13px;
+          color: #cbd5e1;
+          line-height: 1.5;
+        }
+        .mg-meta {
+          background: #1e293b;
+          border-radius: 8px;
+          padding: 10px 12px;
+          font-size: 12px;
+          margin-bottom: 16px;
+          display: grid;
+          gap: 6px;
+        }
+        .mg-row {
+          display: flex;
+          justify-content: space-between;
+          gap: 12px;
+        }
+        .mg-key {
+          color: #94a3b8;
+        }
+        .mg-val {
+          color: #f8fafc;
+          font-weight: 600;
+          text-align: right;
+          word-break: break-all;
+        }
+        .mg-actions {
+          display: flex;
+          justify-content: flex-end;
+          gap: 10px;
+        }
+        .mg-btn {
+          cursor: pointer;
+          border: none;
+          border-radius: 8px;
+          padding: 9px 14px;
+          font-size: 13px;
+          font-weight: 600;
+        }
+        .mg-block {
+          background: #ef4444;
+          color: #fff;
+        }
+        .mg-allow {
+          background: #334155;
+          color: #f8fafc;
+        }
+      </style>
+      <div class="mg-backdrop" role="dialog" aria-modal="true">
+        <div class="mg-card">
+          <span class="mg-pill">${statusLabel}</span>
+          <h2 class="mg-title">Midnight Wallet Request Intercepted</h2>
+          <p class="mg-desc">
+            <strong>${escapeHtml(assessment.hostname || window.location.hostname)}</strong> is requesting a Midnight wallet action.
+            ${escapeHtml(assessment.reasons[0] ?? 'Verify this domain carefully before proceeding.')}
+          </p>
+          <div class="mg-meta">
+            <div class="mg-row">
+              <span class="mg-key">Wallet</span>
+              <span class="mg-val">${escapeHtml(event.walletName)}</span>
+            </div>
+            <div class="mg-row">
+              <span class="mg-key">Action</span>
+              <span class="mg-val">${escapeHtml(event.summary)}</span>
+            </div>
+            ${
+              event.networkId
+                ? `<div class="mg-row"><span class="mg-key">Network</span><span class="mg-val">${escapeHtml(event.networkId)}</span></div>`
+                : ''
+            }
+          </div>
+          <div class="mg-actions">
+            <button class="mg-btn mg-allow" id="mg-allow-once" type="button">Allow Once</button>
+            <button class="mg-btn mg-block" id="mg-block-req" type="button">Block Request</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    root.appendChild(overlay);
+
+    const finish = (allow: boolean) => {
+      overlay.remove();
+      resolve(allow);
+    };
+
+    root.getElementById('mg-block-req')?.addEventListener('click', () => finish(false));
+    root.getElementById('mg-allow-once')?.addEventListener('click', () => finish(true));
+  });
+}
+
+async function evaluatePage(): Promise<void> {
+  currentSettings = await getSettings();
+  currentAssessment = assessUrl(window.location.href, currentSettings);
+
+  if (currentSettings.bannerEnabled) {
+    if (document.documentElement) {
+      renderBanner(currentAssessment);
+    } else {
+      window.addEventListener('DOMContentLoaded', () => {
+        if (currentAssessment) renderBanner(currentAssessment);
+      });
+    }
+  }
+}
+
+window.addEventListener('message', (ev) => {
+  if (ev.source !== window) return;
+  const data = ev.data as WalletGuardEvent | undefined;
+  if (!data || data.type !== 'MIDNIGHT_WALLET_REQUEST') return;
+
+  void (async () => {
+    const settings = currentSettings ?? (await getSettings());
+    const assessment = currentAssessment ?? assessUrl(window.location.href, settings);
+
+    // Automatically allow if wallet guard is disabled or site is verified / trusted / local dev
+    const autoAllow =
+      !settings.walletGuardEnabled ||
+      assessment.status === 'verified' ||
+      assessment.status === 'trusted_custom' ||
+      assessment.status === 'local_dev';
+
+    const allow = autoAllow ? true : await showWalletConfirmModal(data, assessment);
+
+    const decision: WalletGuardDecision = {
+      type: 'MIDNIGHT_WALLET_DECISION',
+      requestId: data.requestId,
+      allow,
+    };
+    window.postMessage(decision, '*');
+  })();
+});
+
+void evaluatePage();
