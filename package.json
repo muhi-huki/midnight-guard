@@ -8,6 +8,7 @@
     "build": "node scripts/build.mjs --target=chrome",
     "build:firefox": "node scripts/build.mjs --target=firefox",
     "build:all": "node scripts/build.mjs --target=all",
+    "package": "node scripts/package.mjs",
     "watch": "node scripts/build.mjs --target=chrome --watch",
     "test": "node --test tests/*.test.ts",
     "typecheck": "tsc --noEmit"

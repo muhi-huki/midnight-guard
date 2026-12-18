@@ -39,14 +39,14 @@ function renderStatusCard(assessment: DomainAssessment, settings: GuardSettings)
   host.textContent = assessment.hostname || 'Browser page';
   title.textContent = assessment.title;
 
-  reasonsEl.innerHTML = '';
+  reasonsEl.replaceChildren();
   for (const reason of assessment.reasons) {
     const li = document.createElement('li');
     li.textContent = reason;
     reasonsEl.appendChild(li);
   }
 
-  actionsEl.innerHTML = '';
+  actionsEl.replaceChildren();
   if (assessment.recommendedUrl && (assessment.status === 'danger' || assessment.status === 'warning')) {
     const officialBtn = document.createElement('a');
     officialBtn.className = 'btn btn-primary';
@@ -105,7 +105,7 @@ function renderOfficialLinks(filter = ''): void {
       e.category.toLowerCase().includes(q)
   );
 
-  container.innerHTML = '';
+  container.replaceChildren();
   if (entries.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-note';
@@ -143,7 +143,7 @@ function renderOfficialLinks(filter = ''): void {
 
 function renderListChips(containerId: string, domains: string[]): void {
   const container = document.getElementById(containerId)!;
-  container.innerHTML = '';
+  container.replaceChildren();
 
   if (domains.length === 0) {
     const empty = document.createElement('span');
@@ -229,7 +229,7 @@ function setupUrlChecker(): void {
     const settings = await getSettings();
     const res = assessUrl(value, settings);
     resultEl.className = `check-result status-${res.status}`;
-    resultEl.innerHTML = '';
+    resultEl.replaceChildren();
 
     const top = document.createElement('div');
     top.style.fontWeight = '700';
