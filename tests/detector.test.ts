@@ -26,6 +26,16 @@ test('verifies official Midnight Network domains and subdomains', () => {
   const gdClaim = assessUrl('https://claim.midnight.gd/');
   assert.equal(gdClaim.status, 'verified');
 
+  const gdRedeem = assessUrl('https://redeem.midnight.gd/');
+  assert.equal(gdRedeem.status, 'verified');
+  assert.equal(gdRedeem.matchedOfficial?.id, 'midnight-gd-redeem');
+
+  const tge = assessUrl('https://mainnet.prod.gd.midnighttge.io/');
+  assert.equal(tge.status, 'verified');
+
+  const domains = assessUrl('https://get.midnight.domains/');
+  assert.equal(domains.status, 'verified');
+
   const lace = assessUrl('https://www.lace.io/');
   assert.equal(lace.status, 'verified');
 
