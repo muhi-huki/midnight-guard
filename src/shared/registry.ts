@@ -42,6 +42,15 @@ export const OFFICIAL_REGISTRY: OfficialEntry[] = [
     description: 'Official Midnight City interactive live network simulation',
   },
   {
+    id: 'midnight-gd',
+    name: 'Midnight Glacier Drop',
+    url: 'https://www.midnight.gd',
+    hostname: 'midnight.gd',
+    allowSubdomains: true,
+    category: 'core',
+    description: 'Official Midnight Glacier Drop & NIGHT claim portal',
+  },
+  {
     id: 'lace-wallet',
     name: 'Lace Wallet',
     url: 'https://www.lace.io',
@@ -81,6 +90,7 @@ export const PROTECTED_BRAND_DOMAINS: Array<{
   { domain: 'midnight.network', label: 'Midnight Network', officialUrl: 'https://midnight.network' },
   { domain: 'midnight.foundation', label: 'Midnight Foundation', officialUrl: 'https://midnight.foundation' },
   { domain: 'midnight.city', label: 'Midnight City', officialUrl: 'https://midnight.city' },
+  { domain: 'midnight.gd', label: 'Midnight Glacier Drop', officialUrl: 'https://www.midnight.gd' },
   { domain: 'midnightexplorer.com', label: 'Midnight Explorer', officialUrl: 'https://midnightexplorer.com' },
   { domain: 'lace.io', label: 'Lace Wallet', officialUrl: 'https://www.lace.io' },
 ];

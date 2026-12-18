@@ -19,6 +19,13 @@ test('verifies official Midnight Network domains and subdomains', () => {
   assert.equal(city.status, 'verified');
   assert.equal(city.matchedOfficial?.id, 'midnight-city');
 
+  const gd = assessUrl('https://www.midnight.gd/');
+  assert.equal(gd.status, 'verified');
+  assert.equal(gd.matchedOfficial?.id, 'midnight-gd');
+
+  const gdClaim = assessUrl('https://claim.midnight.gd/');
+  assert.equal(gdClaim.status, 'verified');
+
   const lace = assessUrl('https://www.lace.io/');
   assert.equal(lace.status, 'verified');
 
