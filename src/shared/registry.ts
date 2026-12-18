@@ -69,15 +69,6 @@ export const OFFICIAL_REGISTRY: OfficialEntry[] = [
     description: 'Official Midnight Token Generation Event (TGE) infrastructure',
   },
   {
-    id: 'midnight-domains',
-    name: 'Midnight Domains (.night)',
-    url: 'https://midnight.domains',
-    hostname: 'midnight.domains',
-    allowSubdomains: true,
-    category: 'core',
-    description: 'Official .night domain name registrar & service hub',
-  },
-  {
     id: 'lace-wallet',
     name: 'Lace Wallet',
     url: 'https://www.lace.io',
@@ -119,7 +110,6 @@ export const PROTECTED_BRAND_DOMAINS: Array<{
   { domain: 'midnight.city', label: 'Midnight City', officialUrl: 'https://midnight.city' },
   { domain: 'midnight.gd', label: 'Midnight Glacier Drop', officialUrl: 'https://www.midnight.gd' },
   { domain: 'midnighttge.io', label: 'Midnight TGE', officialUrl: 'https://midnighttge.io' },
-  { domain: 'midnight.domains', label: 'Midnight Domains', officialUrl: 'https://midnight.domains' },
   { domain: 'midnightexplorer.com', label: 'Midnight Explorer', officialUrl: 'https://midnightexplorer.com' },
   { domain: 'lace.io', label: 'Lace Wallet', officialUrl: 'https://www.lace.io' },
 ];
